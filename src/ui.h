@@ -76,7 +76,7 @@ struct Tween {
 };
 
 enum Kind { NONE, PAUSE, EXIT, LEN, SIZE_, DOT, CARD, MORE, BACKBTN, USE, BIG, SEARCH, GEAR,
-            SET_CLOSE, SCRIM, PANEL, STARTUP, TOTRAY, MIN, MAXBTN, CLOSE };
+            SET_CLOSE, SCRIM, PANEL, STARTUP, TOTRAY, MIN, MAXBTN, CLOSE, IMPORT, SKIN };
 // Cards: index 0-5 are colors, 6-7 are styles.
 inline int hid(Kind k, int i = 0) { return k * 100 + i; }
 
@@ -115,7 +115,7 @@ inline Pose slidePose(float u, bool opening) {
 
 // Copies a premultiplied image into dst, turned clockwise by deg degrees, with
 // its centre at (cx, cy). Everything around it is cleared. Used for the slide,
-// because turning a whole window with GDI+ is too slow to animate.
+// because turning a whole window with software rendering is too slow to animate.
 inline void turnBlit(const uint32_t* src, int sw, int sh, uint32_t* dst, int stride,
                      int dw, int dh, float cx, float cy, float deg) {
     if (deg == 0) {  // no tilt: a straight copy, to the nearest pixel
@@ -165,7 +165,7 @@ inline void turnBlit(const uint32_t* src, int sw, int sh, uint32_t* dst, int str
 
 class Ui {
 public:
-    bool animations = true;  // off when Windows animations are turned off
+    bool animations = true;  // off when animations are turned off
     bool maximized = false;  // square corners and a "back to window" button
     float width = kWidth, height = kHeight;  // the window's size; larger when maximized
 
@@ -263,6 +263,10 @@ private:
     std::vector<Hit> hits_;
     std::vector<Move> trail_;  // the mouse inside the big preview
     std::vector<uint32_t> buf_;
+    std::shared_ptr<const trail::Skin> skin_;  // the skin the two images below come from
+    int skinSize_ = -1;
+    float skinScale_ = 0;
+    trail::Sprite skinCursor_, skinTrail_;  // at preview size, in device pixels
     double t_ = 0;
     float ps_ = 1;
     float mx_ = -1, my_ = -1, scroll_ = 0, maxScroll_ = 0;
@@ -300,8 +304,12 @@ private:
 
     void slide(float x) {
         int v = (int)std::lround(std::clamp((x - 31.5f) / 286.f, 0.f, 1.f) * 2);
-        int& target = drag_ == LEN ? host_.model().s.length : host_.model().s.size;
-        if (v != target) { target = v; host_.apply(); }
+        if (drag_ == LEN) {
+            if (v != host_.model().s.length) { host_.model().s.length = v; host_.apply(); }
+        } else if (trail::kSizePresets[v] != host_.model().s.size) {
+            host_.model().s.size = trail::kSizePresets[v];
+            host_.apply();
+        }
     }
 
     bool matches(int i) const {
@@ -315,11 +323,13 @@ private:
 
     bool selected(int i) const {
         const Model& m = host_.model();
+        if (m.skinTrail()) return false;  // the skin's trail is showing instead
         return i < 6 ? m.s.color == i : m.s.style == i - 6;
     }
     void choose(int i) {
         Model& m = host_.model();
         if (i < 6) m.s.color = i; else m.s.style = i - 6;
+        if (m.skinTrail()) m.skinOn = false;  // picking a built-in one replaces the skin's trail
         host_.apply();
     }
 
@@ -343,37 +353,66 @@ private:
         case MIN: settings_ = false; host_.minimizeWindow(); break;
         case MAXBTN: settings_ = false; host_.toggleMaximize(); break;
         case CLOSE: settings_ = false; host_.closeWindow(); break;
+        case IMPORT: host_.importSkin(); break;
+        case SKIN: m.skinOn = !m.skinOn; if (m.skinOn) m.dot = true; host_.apply(); break;
         }
     }
 
     // Renders a trail through the same rasterizer as the desktop overlay.
     template <class F>
     void preview(Gfx& g, float x, float y, float w, float h, const trail::Settings& s,
-                 F path, double now, double life, float alpha) {
+                 F path, double now, double life, float alpha,
+                 const trail::Sprite* sprite = nullptr) {
         std::vector<trail::Point> pts;
         for (int i = 0; i <= 48; ++i) {
             double pt = now - life * (1 - i / 48.0);
             Pt p = path(pt);
             pts.push_back({p.x * ps_, p.y * ps_, pt});
         }
-        trailImage(g, x, y, w, h, s, pts, now, alpha);
+        trailImage(g, x, y, w, h, s, pts, now, alpha, sprite);
     }
     void trailImage(Gfx& g, float x, float y, float w, float h, const trail::Settings& s,
-                    const std::vector<trail::Point>& pts, double now, float alpha) {
+                    const std::vector<trail::Point>& pts, double now, float alpha,
+                    const trail::Sprite* sprite = nullptr) {
         int pw = (int)std::ceil(w * ps_), ph = (int)std::ceil(h * ps_);
         trail::Trail tr;
         for (const trail::Point& p : pts) tr.add(p.x, p.y, p.t);
         if (!tr.visible(now, s)) return;
         buf_.assign((size_t)pw * ph, 0);
         trail::Canvas c{buf_.data(), pw, pw, ph, 0, 0};
-        tr.draw(c, now, s, ps_ * 0.65f);
+        tr.draw(c, now, s, ps_ * 0.65f, sprite);
         g.image(buf_.data(), pw, ph, x, y, pw / ps_, ph / ps_, alpha);
+    }
+
+    // Resizes the skin's images for the preview when the skin or size changes.
+    void prepareSkin(const Model& m) {
+        if (skin_ == m.skin && skinSize_ == m.s.size && skinScale_ == ps_) return;
+        skin_ = m.skin;
+        skinSize_ = m.s.size;
+        skinScale_ = ps_;
+        skinCursor_ = skinTrail_ = trail::Sprite();
+        if (!skin_) return;
+        float k = ps_ * 0.65f * trail::sizeScale(m.s.size);
+        int most = (int)(120 * ps_);
+        skinCursor_ = trail::resize(skin_->cursor, k / skin_->cursor.density, most);
+        skinTrail_ = trail::trim(trail::resize(skin_->trail, k / skin_->trail.density, most));
+    }
+
+    // Shortens text with "..." until it fits.
+    std::string fit(Gfx& g, std::string s, float width, float size, int weight) {
+        if (g.textWidth(s.c_str(), size, weight) <= width) return s;
+        while (!s.empty()) {
+            while (!s.empty() && (s.back() & 0xC0) == 0x80) s.pop_back();  // whole UTF-8 characters
+            if (!s.empty()) s.pop_back();
+            if (g.textWidth((s + "...").c_str(), size, weight) <= width) break;
+        }
+        return s + "...";
     }
 
     // The cursor at the head of a preview trail: the dot, or a normal arrow.
     void head(Gfx& g, float x, float y, bool dot, int color, int size, float alpha) {
         if (dot) {
-            float radius = trail::kRadii[size] * 0.65f * 1.7f;
+            float radius = trail::radiusOf(size) * 0.65f * 1.7f;
             int n = 2 * ((int)std::ceil(radius * ps_) + 1);
             std::vector<uint32_t> px((size_t)n * n);
             trail::dot(px.data(), n, radius * ps_, color);
@@ -438,23 +477,39 @@ private:
                       tall / 2 - 0.5f + 72 * (float)std::sin(pt * 5.2)};
         };
         double pt = m.paused ? 0 : t_;
+        prepareSkin(m);
+        g.save();
+        g.clip(22, 179, 305, tall, 14);
         if (!m.paused)
-            preview(g, 22, 179, 305, tall, m.s, circle, pt, trail::kLifetimes[m.s.length], 1);
+            preview(g, 22, 179, 305, tall, m.s, circle, pt, trail::kLifetimes[m.s.length], 1,
+                    m.skinTrail() ? &skinTrail_ : nullptr);
         Pt h = circle(pt);
-        head(g, 22 + h.x, 179 + h.y, m.dot && !m.paused, m.s.color, m.s.size, 1);
+        if (m.dot && !m.paused && m.skinCursor()) {
+            float w = skinCursor_.w / ps_, ht = skinCursor_.h / ps_;
+            g.image(skinCursor_.px.data(), skinCursor_.w, skinCursor_.h, 22 + h.x - w / 2,
+                    179 + h.y - ht / 2, w, ht, 1);
+        } else {
+            head(g, 22 + h.x, 179 + h.y, m.dot && !m.paused, m.s.color, m.s.size, 1);
+        }
+        g.restore();
 
         centered(g, 174, 450 + down, "Cursor preview", 20, 400, WHITE);
         static const char* lengths[] = {"Short", "Medium", "Long"};
         static const char* sizes[] = {"Small", "Medium", "Large"};
+        const char* sizeName = sizes[trail::sizeIndex(m.s.size)];
         std::string caption = std::string(kItems[m.s.color].name) + ", " + lengths[m.s.length] +
-                              ", " + sizes[m.s.size] + ", " + kItems[6 + m.s.style].name;
+                              ", " + sizeName + ", " + kItems[6 + m.s.style].name;
+        if (m.skinTrail()) {
+            std::string rest = std::string(", ") + lengths[m.s.length] + ", " + sizeName;
+            caption = fit(g, m.skin->name, 305 - g.textWidth(rest.c_str(), 14, 400), 14, 400) + rest;
+        }
         centered(g, 174, 477 + down, caption.c_str(), 14, 400, WHITE);
 
         slider(g, 507 + down, "Length", lengths[m.s.length], m.s.length, "Short", "Long", LEN);
-        slider(g, 579 + down, "Size", sizes[m.s.size], m.s.size, "Small", "Large", SIZE_);
+        slider(g, 579 + down, "Size", sizeName, trail::sizeIndex(m.s.size), "Small", "Large", SIZE_);
 
         toggle(g, dDot_, 22, 651 + down, m.dot, BOX, 1);
-        g.text(96, 656 + down, "Dot Cursor", 13, 400, WHITE);
+        g.text(96, 656 + down, m.skinCursor() ? "Skin Cursor" : "Dot Cursor", 13, 400, WHITE);
         hit(22, 647 + down, 150, 34, hid(DOT));
     }
 
@@ -520,10 +575,47 @@ private:
             for (int i = 6; i < 8; ++i)
                 if (matches(i)) { card(g, i, x, 388 + shift, alpha); x += 278; }
         }
-        if (!colors && !styles) {
+        bool skins = skinMatches();
+        if (skins) skinSection(g, alpha);
+        if (!colors && !styles && !skins) {
             std::string none = "No matches for \"" + query_ + "\"";
             g.text(402, 112, none.c_str(), 21, 400, fade({169, 163, 208}, alpha));
         }
+    }
+
+    bool skinMatches() const {
+        const Model& m = host_.model();
+        std::string hay = "osu! skin import .osk " + (m.skin ? m.skin->name : std::string()), b = query_;
+        for (char& c : hay) c = (char)std::tolower((unsigned char)c);
+        for (char& c : b) c = (char)std::tolower((unsigned char)c);
+        while (!b.empty() && b.front() == ' ') b.erase(b.begin());
+        while (!b.empty() && b.back() == ' ') b.pop_back();
+        return hay.find(b) != std::string::npos;
+    }
+
+    void pill(Gfx& g, float x, float y, float w, const char* label, int id, Color fill, Color ink,
+              float alpha) {
+        float lift = 2 * tw(dHover_[id], hover_ == id ? 1.f : 0.f, .15);
+        rect(g, x, y - lift, w, 46, 23, fade(fill, alpha));
+        centered(g, x + w / 2, y + 12 - lift, label, 18, 700, fade(ink, alpha));
+        hit(x, y, w, 46, id);
+    }
+
+    void skinSection(Gfx& g, float alpha) {
+        const Model& m = host_.model();
+        g.text(402, 544, "osu! skin", 21, 700, fade(WHITE, alpha));
+        std::string note = "Use the cursor and trail from an .osk file";
+        if (m.skin) {
+            const char* parts = m.skin->cursor.empty()  ? "trail only"
+                                : m.skin->trail.empty() ? "cursor only"
+                                                        : "cursor and trail";
+            note = fit(g, m.skin->name, 600, 15, 400) + " (" + parts + ")";
+        }
+        g.text(402, 572, note.c_str(), 15, 400, fade(WHITE, alpha));
+        pill(g, 402, 604, 180, "Import .osk", hid(IMPORT), BOX, WHITE, alpha);
+        if (m.skin)
+            pill(g, 596, 604, 150, m.skinOn ? "In use" : "Use skin", hid(SKIN), m.skinOn ? CYAN : BOX,
+                 m.skinOn ? DARK : WHITE, alpha);
     }
 
     void card(Gfx& g, int i, float x, float y, float alpha) {
@@ -535,7 +627,7 @@ private:
 
         trail::Settings s = m.s;
         if (i < 6) s.color = i; else s.style = i - 6;
-        s.size = 1;
+        s.size = 100;
         if (over) {
             // Glides to the right, waits for the tail to catch up, repeats.
             double phase = std::fmod(t_, 1.2);
@@ -545,13 +637,13 @@ private:
             };
             preview(g, x, y, 257, 72, s, glide, t_, trail::kLifetimes[s.length], alpha);
             Pt h = glide(t_);
-            head(g, x + h.x, y + h.y, m.dot, s.color, 1, alpha);
+            head(g, x + h.x, y + h.y, m.dot, s.color, 100, alpha);
         } else {
             auto straight = [](double pt) { return Pt{218 + (float)pt * 420, 36}; };
             s.length = 2;
             preview(g, x, y, 257, 72, s, straight, 0, 0.42, alpha);
             Pt h = straight(0);
-            head(g, x + h.x, y + h.y, m.dot, s.color, 1, alpha);
+            head(g, x + h.x, y + h.y, m.dot, s.color, 100, alpha);
         }
         if (selected(i)) outline(g, x - 1.5f, y - 1.5f, 260, 75, 13.5f, 3, fade(CYAN, alpha));
         g.text(x, y + 82, kItems[i].name, 20, 700, fade(WHITE, alpha));
@@ -735,7 +827,7 @@ private:
         g.text(848, 50, "Settings", 20, 400, fade(DIM, a));
         stroke(g, {{1012, 50}, {1032, 70}}, 4.5f, fade(WHITE, a));
         stroke(g, {{1032, 50}, {1012, 70}}, 4.5f, fade(WHITE, a));
-        g.text(798, 105, "Start with Windows", 13, 400, fade(WHITE, a));
+        g.text(798, 105, "Start at login", 13, 400, fade(WHITE, a));
         toggle(g, dStart_, 976, 100, m.startup, DARK, a);
         g.text(798, 141, "Close to tray", 13, 400, fade(WHITE, a));
         toggle(g, dTray_, 976, 136, m.toTray, DARK, a);

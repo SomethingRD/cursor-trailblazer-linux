@@ -1,7 +1,0 @@
-1 ICON "icon.ico"
-#ifndef TRAY_ONLY
-// Rubik, SIL Open Font License (fonts/OFL.txt). 10 = RCDATA
-101 10 "fonts/Rubik-Regular.ttf"
-102 10 "fonts/Rubik-Bold.ttf"
-103 10 "fonts/Rubik-ExtraBold.ttf"
-#endif

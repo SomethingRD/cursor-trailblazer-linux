@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cursor Trailblazer
+Comment=A glowing trail that follows your mouse
+Exec=cursor-trailblazer
+Icon=cursor-trailblazer
+Terminal=false
+Categories=Utility;Settings;
+Keywords=cursor;mouse;trail;osu;

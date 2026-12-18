@@ -58,7 +58,9 @@ A lightweight, click-through cursor trail for Linux, inspired by the trail in rh
 | GNOME / KDE Wayland | via XWayland | [needs the future extension](docs/EXTENSIONS.md) | no |
 
 \* sway users can feed positions through the control socket.
+## Install
 
+Get the latest .AppImage (x86_64) release [here](https://github.com/SomethingRD/cursor-trailblazer-linux/releases)
 
 ## Build and install 
 

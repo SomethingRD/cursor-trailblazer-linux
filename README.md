@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> **This Linux rewrite is going to be discontinued/deprecated in the near future.** That’s because I *(SomethingRD)* actually don’t know how to port any of this to Linux. I admit that this project is 100% **vibecoded** *(by Claude AI)* and I do not feel right about it. It doesn’t feel right to have Claude AI to do everything for me and then I take the credit by uploading this *vibecoded slop* onto GitHub. It just doesn’t feel natural for me, even if *“AI is the future”* or whatever, I just don’t want to use AI anymore, it just feels wrong and unnatural. I don’t care if it’s the so called *”future”* or whatever, it just feels wrong to use it in my perspective.
+>(I don’t really know how to put this into words, I just typed whatever came into my mind).
+> 
+> You can either fork this vibecoded slop repository you are currently looking at or you can fork the [original project](https://github.com/KhoiCookie/cursor-trailblazer), or just be patient and wait, because the original creator of this project (KhoiCookie) stated that the **official [Cursor Trailblazer](https://github.com/KhoiCookie/cursor-trailblazer) project is coming soon to Linux.**
+> <img width="1206" height="293" alt="IMG_3217" src="https://github.com/user-attachments/assets/e374ce65-6aca-440d-9d79-e1725c35351f" />
+
+
 <h1 align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="READMEmobileheader.png">

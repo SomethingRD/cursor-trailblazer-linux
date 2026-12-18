@@ -161,6 +161,11 @@ public:
         return state_ == HIDDEN ? -1 : (int)(gap * 1000);
     }
 
+    void openFiles(const std::vector<std::string>& paths) override {
+        open();
+        page_.ui->dropped(paths);
+    }
+
     void shutdown() override {
         if (!dpy_) return;
         if (image_) { image_->data = nullptr; XDestroyImage(image_); image_ = nullptr; }

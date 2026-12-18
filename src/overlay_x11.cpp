@@ -69,16 +69,9 @@ public:
         if (rebuild_) { rebuild_ = false; build(); }
         if (!win_) return;
         wl::Rect now;
-        const trail::Sprite* sprite = nullptr;
-        trail::Trail const* tr = scene.trail;
-        if (scene.visible && tr) {
-            sprite = stamps_.get(scene.skin, scene.settings.size, scale_);
-            float reach = sprite ? std::max(sprite->w, sprite->h) / 2.f
-                                 : trail::radiusOf(scene.settings.size) * scale_;
-            float x0, y0, x1, y1;
-            if (tr->bounds(reach + 2, x0, y0, x1, y1))
-                now = wl::Rect{(int)std::floor(x0), (int)std::floor(y0), (int)std::ceil(x1),
-                               (int)std::ceil(y1)}.clamp(w_, h_);
+        if (scene.visible) {
+            localize(scene, 0, 0, 1.f, scale_, w_, h_, local_);
+            now = local_.area;
         }
         if (now.empty() && committed_.empty()) {
             if (mapped_) { XUnmapWindow(dpy_, win_); XFlush(dpy_); mapped_ = false; }
@@ -88,7 +81,8 @@ public:
         clear(committed_);
         if (!now.empty()) {
             trail::Canvas canvas{pixels_.data(), w_, w_, h_, 0, 0};
-            tr->draw(canvas, scene.t, scene.settings, scale_, sprite);
+            fx::drawTrail(canvas, local_.trail, scene.t, scene.look, scale_);
+            local_.sparks.draw(canvas, scene.look, scale_);
         }
         wl::Rect send = wl::Rect::unite(committed_, now).clamp(w_, h_);
         if (!mapped_) {
@@ -121,7 +115,7 @@ private:
     double lastRaise_ = 0;
     float scale_ = 1;
     wl::Rect committed_;
-    StampCache stamps_;
+    Local local_;
 
     // Xft.dpi is what desktops set for scaling on X11; 96 means 1x.
     float dpiScale() {

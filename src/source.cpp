@@ -84,10 +84,13 @@ public:
         if (!XQueryPointer(dpy_, root_, &r, &c, &rx, &ry, &wx, &wy, &mask)) return false;
         x = (float)rx;
         y = (float)ry;
+        buttons_ = (mask & Button1Mask ? 1 : 0) | (mask & Button3Mask ? 2 : 0);
         return true;
     }
+    int buttons() const override { return buttons_; }
 
 private:
+    int buttons_ = 0;
     Display* dpy_ = nullptr;
     Window root_ = 0;
 };

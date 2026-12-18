@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <cairo.h>
 #include "common.h"
 
 extern char** environ;
@@ -42,34 +43,39 @@ struct Image {
     std::vector<uint32_t> px;
 };
 
-// The cursor as an exactly n x n image (n = 0: natural size for the current settings).
-Image makeImageN(const Model& m, float scale, int forceN);
-Image makeImage(const Model& m, float scale) { return makeImageN(m, scale, 0); }
-
-Image makeImageN(const Model& m, float scale, int forceN) {
+// The cursor for this look, premultiplied. fx::cursorImage gives straight alpha.
+Image makeImage(const fx::Look& look, float scale) {
+    const fx::Pixels p = fx::cursorImage(look, scale, look.cursorSpinning ? 0 : look.cursorSpin);
     Image img;
-    if (const trail::Sprite* s = m.skinCursor()) {
-        float factor = scale * trail::sizeScale(m.s.size) / s->density;
-        if (forceN) factor = (float)forceN / std::max(s->w, s->h);
-        trail::Sprite r = trail::resize(*s, factor, 256);
-        // Cursors are square so the hotspot stays centred.
-        img.n = forceN ? forceN : std::max(r.w, r.h);
-        if (r.w > img.n || r.h > img.n) { r = trail::resize(r, (float)img.n / std::max(r.w, r.h), 256); }
-        img.px.assign((size_t)img.n * img.n, 0);
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x)
-                img.px[(size_t)(y + (img.n - r.h) / 2) * img.n + x + (img.n - r.w) / 2] = r.px[(size_t)y * r.w + x];
-        return img;
-    }
-    const float radius = std::min(trail::radiusOf(m.s.size) * scale * 1.15f, 126.f);
-    img.n = forceN ? forceN : 2 * ((int)std::ceil(radius) + 1);
-    img.px.assign((size_t)img.n * img.n, 0);
-    trail::dot(img.px.data(), img.n, forceN ? forceN / 2.f - 1.f : radius, m.s.color);
-    for (uint32_t& v : img.px) {  // dot() gives straight alpha; cursors want premultiplied
-        uint32_t a = v >> 24, r = (v >> 16 & 255) * a / 255, g = (v >> 8 & 255) * a / 255, b = (v & 255) * a / 255;
+    img.n = p.w;
+    img.px = p.px;
+    for (uint32_t& v : img.px) {
+        const uint32_t a = v >> 24, r = (v >> 16 & 255) * a / 255, g = (v >> 8 & 255) * a / 255, b = (v & 255) * a / 255;
         v = a << 24 | r << 16 | g << 8 | b;
     }
     return img;
+}
+
+// The same picture at exactly n x n, so every size a theme claims is really that size.
+Image resized(const Image& in, int n) {
+    if (in.n == n) return in;
+    Image out;
+    out.n = n;
+    out.px.assign((size_t)n * n, 0);
+    cairo_surface_t* src = cairo_image_surface_create_for_data((unsigned char*)const_cast<uint32_t*>(in.px.data()),
+                                                               CAIRO_FORMAT_ARGB32, in.n, in.n, in.n * 4);
+    cairo_surface_t* dst = cairo_image_surface_create_for_data((unsigned char*)out.px.data(), CAIRO_FORMAT_ARGB32, n,
+                                                               n, n * 4);
+    cairo_t* cr = cairo_create(dst);
+    cairo_scale(cr, (double)n / in.n, (double)n / in.n);
+    cairo_set_source_surface(cr, src, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(dst);
+    cairo_surface_destroy(dst);
+    cairo_surface_destroy(src);
+    return out;
 }
 
 // ---------------- X11 ----------------
@@ -276,7 +282,7 @@ void gtkRestore() {
     unlink(stateFile().c_str());
 }
 
-void hyprApply(const Model& model, float scale, const Image& img) {
+void hyprApply(const Image& img) {
     const std::string name = "cursor-trailblazer-" + std::to_string((int)getpid()) + "-" + std::to_string(++gGeneration);
     const std::string dir = themeDir(name);
     std::string orig = app::env("XCURSOR_THEME");
@@ -287,7 +293,7 @@ void hyprApply(const Model& model, float scale, const Image& img) {
     std::sort(sizes.begin(), sizes.end());
     sizes.erase(std::unique(sizes.begin(), sizes.end()), sizes.end());
     std::vector<Image> all;
-    for (int n : sizes) all.push_back(n == img.n ? img : makeImageN(model, scale, n));
+    for (int n : sizes) all.push_back(resized(img, n));
     for (const char* n : kNames) ok = writeXcursor(dir + "/cursors/" + n, all) && ok;
     chmod(dir.c_str(), 0755);
     chmod((dir + "/cursors").c_str(), 0755);
@@ -329,20 +335,22 @@ std::string gKey;
 
 bool supported() { return mode() != NONE; }
 
-void apply(const Model& m, float scale) {
+void apply(const fx::Look& look, bool paused, bool dot, float scale) {
     if (mode() == NONE) return;
-    if (!m.dot || m.paused) {
+    // A creation's picture always replaces the pointer; the plain dot only when asked for.
+    if (paused || !(dot || look.cursorImage)) {
         restore();
         return;
     }
-    const trail::Sprite* skin = m.skinCursor();
-    char key[96];
-    std::snprintf(key, sizeof key, "%d/%d/%p/%g", m.s.size, skin ? 0 : m.s.color, (const void*)skin, scale);
+    char key[200];
+    std::snprintf(key, sizeof key, "%p %d %.3f %.1f %d %.0f %.0f %.0f %d %g", (const void*)look.cursorImage.get(),
+                  look.base.size, look.cursorScale, look.cursorSpin, (int)look.cursorSpinning, look.head[0],
+                  look.head[1], look.head[2], (int)look.rainbow, scale);
     if (key == gKey) return;
     gKey = key;
-    Image img = makeImage(m, scale);
+    Image img = makeImage(look, scale);
     if (mode() == X11) x11Apply(img);
-    else hyprApply(m, scale, img);
+    else hyprApply(img);
 }
 
 void restore() {

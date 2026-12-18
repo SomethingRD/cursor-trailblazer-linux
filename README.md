@@ -1,6 +1,8 @@
-<h1 align="left">
-  <img src="icon.png" width="40" alt="" align="top">
-  Cursor Trailblazer
+<h1 align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="READMEmobileheader.png">
+    <img alt="Full sized Cursor Trailblazer logo" src="READMEheader.png">
+  </picture>
 </h1>
 
 A Linux rewrite of [Cursor Trailblazer](https://github.com/KhoiCookie/cursor-trailblazer) 
@@ -28,6 +30,14 @@ A lightweight, click-through cursor trail for Linux, inspired by the trail in rh
 
 ## Features
 
+- **Cursor Workshop:** make your own colors, styles and fully custom cursors
+- Your own pictures for the cursor, the trail, the particles and the tray icon
+- Trail pictures as dots, tiled end to end, or stretched along your path (handy for single-color sprites and patterns), or skip the picture and mix a color ribbon
+- A particle system with amount, speed, gravity, lifetime, spread and spin
+- Click bursts: little explosions (and an optional ripple) where you click, with separate left and right click amounts
+- Favorites: star any cursor and it sits at the top of the home screen
+- Type exact slider values: double-click a number and enter it, decimals included
+- Share creations as `.cstr` files, or up to 50 at once as a `.cstrpak` pack, with their own file icons
 - Glow ribbon or classic dots
 - Cyan, pink, gold, purple, green or rainbow
 - Three lengths and three sizes
@@ -60,6 +70,37 @@ A lightweight, click-through cursor trail for Linux, inspired by the trail in rh
 
 This automatically builds everything and installs the app for you, you just have to enter your password a couple times and thats it. (remove the `sudo` from these commands if your CLI is already in `su` (superuser) mode.)
 
+## Cursor Workshop
+
+Hover the **Cursor Workshop** banner and pick one of three editors:
+
+| Editor | What you change |
+| --- | --- |
+| Color | Hue, saturation, brightness, glow and an optional second tail color |
+| Style | A ribbon (with thickness), dot, star or heart, or your own picture as dots, tiles or a stretched strip, plus spacing, taper, fade and glow |
+| Full Custom | Cursor, trail and particle pictures, their size and spin, click bursts, and the tray icon |
+
+In the Full Custom **Trail** tab, the **Image | Color** switch picks between your own picture and a plain color ribbon with the color mixer. With a picture, **Layout** decides how it follows the cursor:
+
+| Layout | Best for |
+| --- | --- |
+| Dotted | Sprites you want stamped one by one, like stars or hearts |
+| Tiled | Patterns and chains, repeated end to end along the path |
+| Stretched | Single-color streaks and gradients, bent along the path |
+
+The **Particles** tab has an **On/Off** switch for the trickle of particles and a **Click bursts** switch right beside it. Bursts work on their own, even when the trickle is off. Their sliders are Burst, Left click, Right click and Strength, plus a Ripple toggle.
+
+Double-click the number above any slider to type an exact value; press Enter to keep it, or Esc to cancel.
+
+Press **Save!** to keep a creation and use it right away. **Export** saves it as a file for a friend, who adds it with **Import** or by dropping it on the window. A creation needs a name and an author before it can be exported.
+
+Hover any cursor on the home screen and tick the star in its top left corner to make it a favorite. Favorites always sit at the top, and the arrow on each category header opens that category as a full list.
+
+Pictures can be PNG or JPG, up to 10 MB and 1024x1024. A pack can be up to 100 MB.
+
+The app window edition gives `.cstr` and `.cstrpak` files their own icons and opens them on double-click (it adds the file types for your Windows user the first time it runs; no admin rights needed, and nothing is changed when you only use the tray edition). Windows can take a moment, or an Explorer restart, to refresh icons it already cached.
+
+The tray edition can use your creations too (right-click menu), but you make them in the app.
 
 ## Usage: 
 
@@ -71,6 +112,7 @@ Open `cursor-trailblazer` from your applications menu or from the CLI. This will
 
 ### Configuration file:
 The entire configuration of this program is stored in `~/.config/cursor-trailblazer/config.ini` inside your home folder (a.k.a. `/home/johndoe/.config/cursor-trailblazer/config.ini`, replace `johndoe` with your username.)
+Your creations are stored in `~/.local/share/cursor-trailblazer/library` inside your home folder
 
 ### osu! skins:
 

@@ -8,9 +8,11 @@ over a Unix socket, and the app draws the trail from that.
 Socket: `$XDG_RUNTIME_DIR/cursor-trailblazer.sock` (stream socket, one command per line).
 
     pos X Y        pointer position in logical pixels (no reply; send at 60-120 Hz)
+    click left|right   a mouse click (no reply), for click bursts
     open           show the settings window
     pause / resume / toggle-pause
-    import PATH    import an .osk
+    import PATH    import a .cstr, .cstrpak or .osk
+    open-files<TAB>P1<TAB>P2   open the window and import these, with feedback
     status         one line saying what the app is using
     quit
 

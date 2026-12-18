@@ -260,10 +260,12 @@ gboolean doHide(gpointer) {
 
 // ---------------- file chooser ----------------
 
+using Paths = std::vector<std::string>;
+using Done = std::function<void(const Paths&)>;
+
 struct Chooser {
-    std::function<void(const std::string&)> done;
+    Done done;
     guint sub = 0;
-    std::string handle;
 };
 
 std::string pathFromUri(const char* uri) {
@@ -273,31 +275,68 @@ std::string pathFromUri(const char* uri) {
     return s;
 }
 
+std::string quoted(const std::string& s) {
+    std::string out = "'";
+    for (char c : s) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    return out + "'";
+}
+
+std::string upper(std::string s) {
+    for (char& c : s) c = (char)g_ascii_toupper(c);
+    return s;
+}
+
 // zenity / kdialog, for sessions without a portal.
-void fallbackChooser(const std::string& title, std::function<void(const std::string&)> done) {
-    std::thread([title, done] {
+void fallbackChooser(const FileRequest& req, Done done) {
+    std::thread([req, done] {
         std::string out;
-        const char* cmds[2] = {nullptr, nullptr};
-        std::string zen = "zenity --file-selection --title='" + title + "' --file-filter='osu! skins | *.osk' 2>/dev/null";
-        std::string kde = "kdialog --getopenfilename \"$HOME\" '*.osk|osu! skins' 2>/dev/null";
-        (void)cmds;
+        std::string zen = "zenity --file-selection --title=" + quoted(req.title);
+        std::string kde = "kdialog --title " + quoted(req.title);
+        std::string zenFilter, kdeFilter;
+        for (const Filter& f : req.filters) {
+            std::string pats;
+            for (const std::string& p : f.patterns) pats += (pats.empty() ? "" : " ") + p;
+            zenFilter += " --file-filter=" + quoted(f.name + " | " + pats);
+            if (kdeFilter.empty()) kdeFilter = pats + "|" + f.name;
+        }
+        if (req.save) {
+            zen += " --save --confirm-overwrite --filename=" + quoted(req.name) + zenFilter;
+            kde += " --getsavefilename " + quoted(app::env("HOME") + "/" + req.name) + " " + quoted(kdeFilter);
+        } else {
+            zen += std::string(req.multiple ? " --multiple --separator='\n'" : "") + zenFilter;
+            kde += std::string(" --getopenfilename ") + (req.multiple ? "--multiple --separate-output " : "") +
+                   quoted(app::env("HOME")) + " " + quoted(kdeFilter);
+        }
+        bool ran = false;
         for (const std::string& cmd : {zen, kde}) {
             const char* bin = cmd[0] == 'z' ? "zenity" : "kdialog";
             if (system(("command -v " + std::string(bin) + " >/dev/null 2>&1").c_str()) != 0) continue;
-            if (FILE* f = popen(cmd.c_str(), "r")) {
+            ran = true;
+            if (FILE* f = popen((cmd + " 2>/dev/null").c_str(), "r")) {
                 char buf[4096];
                 while (fgets(buf, sizeof buf, f)) out += buf;
                 pclose(f);
             }
             break;
         }
-        while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-        done(out);
+        if (!ran)
+            std::fprintf(stderr, "cursor-trailblazer: no file dialog available "
+                                 "(install xdg-desktop-portal-gtk, zenity or kdialog)\n");
+        Paths paths;
+        for (size_t at = 0; at < out.size();) {
+            size_t end = out.find('\n', at);
+            if (end == std::string::npos) end = out.size();
+            if (end > at) paths.push_back(out.substr(at, end - at));
+            at = end + 1;
+        }
+        done(paths);
     }).detach();
 }
 
-void portalChooser(const std::string& title, std::function<void(const std::string&)> done) {
-    auto fail = [title, done] { fallbackChooser(title, done); };
+void portalChooser(const FileRequest& req, Done done) {
     GVariantBuilder opts;
     g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
     // Subscribe to the reply before asking, using the handle path the portal will pick.
@@ -306,9 +345,24 @@ void portalChooser(const std::string& title, std::function<void(const std::strin
     std::string token = "ct" + std::to_string((long)getpid()) + "x" + std::to_string((long)(app::now() * 1000));
     std::string handle = "/org/freedesktop/portal/desktop/request/" + sender.substr(1) + "/" + token;
     g_variant_builder_add(&opts, "{sv}", "handle_token", g_variant_new_string(token.c_str()));
-    g_variant_builder_add(&opts, "{sv}", "filters",
-                          g_variant_new_parsed("[('osu! skins', [(0, '*.osk')])]"));
-    auto* ch = new Chooser{done, 0, handle};
+    if (!req.save && req.multiple) g_variant_builder_add(&opts, "{sv}", "multiple", g_variant_new_boolean(TRUE));
+    if (req.save && !req.name.empty())
+        g_variant_builder_add(&opts, "{sv}", "current_name", g_variant_new_string(req.name.c_str()));
+    if (!req.filters.empty()) {
+        GVariantBuilder filters;
+        g_variant_builder_init(&filters, G_VARIANT_TYPE("a(sa(us))"));
+        for (const Filter& f : req.filters) {
+            GVariantBuilder pats;
+            g_variant_builder_init(&pats, G_VARIANT_TYPE("a(us)"));
+            for (const std::string& p : f.patterns) {
+                g_variant_builder_add(&pats, "(us)", 0u, p.c_str());
+                if (upper(p) != p) g_variant_builder_add(&pats, "(us)", 0u, upper(p).c_str());
+            }
+            g_variant_builder_add(&filters, "(sa(us))", f.name.c_str(), &pats);
+        }
+        g_variant_builder_add(&opts, "{sv}", "filters", g_variant_builder_end(&filters));
+    }
+    auto* ch = new Chooser{done, 0};
     ch->sub = g_dbus_connection_signal_subscribe(
         gConn, "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", handle.c_str(),
         nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
@@ -317,12 +371,16 @@ void portalChooser(const std::string& title, std::function<void(const std::strin
             guint32 code;
             GVariant* results;
             g_variant_get(params, "(u@a{sv})", &code, &results);
-            std::string path;
+            Paths paths;
             if (code == 0) {
                 GVariant* uris = g_variant_lookup_value(results, "uris", G_VARIANT_TYPE("as"));
                 if (uris) {
-                    const gchar** list = g_variant_get_strv(uris, nullptr);
-                    if (list && list[0]) path = pathFromUri(list[0]);
+                    gsize n = 0;
+                    const gchar** list = g_variant_get_strv(uris, &n);
+                    for (gsize i = 0; i < n && i < 100; ++i) {
+                        std::string p = pathFromUri(list[i]);
+                        if (!p.empty()) paths.push_back(p);
+                    }
                     g_free(list);
                     g_variant_unref(uris);
                 }
@@ -331,31 +389,37 @@ void portalChooser(const std::string& title, std::function<void(const std::strin
             g_dbus_connection_signal_unsubscribe(c, ch->sub);
             auto done = ch->done;
             delete ch;
-            done(path);
+            done(paths);
         },
         ch, nullptr);
+    struct Ctx { Chooser* ch; FileRequest req; };
+    auto* ctx = new Ctx{ch, req};
     g_dbus_connection_call(
         gConn, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser",
-        "OpenFile", g_variant_new("(ss@a{sv})", "", title.c_str(), g_variant_builder_end(&opts)),
+        req.save ? "SaveFile" : "OpenFile", g_variant_new("(ss@a{sv})", "", req.title.c_str(), g_variant_builder_end(&opts)),
         nullptr, G_DBUS_CALL_FLAGS_NONE, 5000, nullptr,
         [](GObject* src, GAsyncResult* res, gpointer data) {
-            auto* ch = (Chooser*)data;
+            auto* ctx = (Ctx*)data;
             GError* err = nullptr;
             GVariant* v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
-            if (v) { g_variant_unref(v); return; }  // the Response signal finishes it
+            if (v) {  // the Response signal finishes it
+                g_variant_unref(v);
+                delete ctx;
+                return;
+            }
             if (err) g_error_free(err);
-            g_dbus_connection_signal_unsubscribe(G_DBUS_CONNECTION(src), ch->sub);
-            auto done = ch->done;
-            delete ch;
-            fallbackChooser("Import osu! skin", done);
+            g_dbus_connection_signal_unsubscribe(G_DBUS_CONNECTION(src), ctx->ch->sub);
+            auto done = ctx->ch->done;
+            delete ctx->ch;
+            fallbackChooser(ctx->req, done);
+            delete ctx;
         },
-        ch);
-    (void)fail;
+        ctx);
 }
 
 struct ChooseReq {
-    std::string title;
-    std::function<void(const std::string&)> done;
+    FileRequest req;
+    Done done;
 };
 
 }  // namespace
@@ -401,11 +465,13 @@ void trayShow(const std::vector<Entry>& menu, const std::vector<unsigned char>& 
     g_main_context_invoke(nullptr, doShow, nullptr);
 }
 
-void trayUpdate(const std::vector<Entry>& menu) {
+void trayUpdate(const std::vector<Entry>& menu, const std::vector<unsigned char>& argb, int size) {
     if (!gRunning) return;
     {
         std::lock_guard<std::mutex> lock(gMu);
         gMenu = menu;
+        gIcon = argb;
+        gIconSize = size;
         ++gRevision;
     }
     g_main_context_invoke(nullptr, doUpdate, nullptr);
@@ -419,15 +485,15 @@ void trayHide() {
 
 bool trayRegistered() { return gRegistered; }
 
-void chooseFile(const std::string& title, std::function<void(const std::string&)> done) {
+void chooseFiles(const FileRequest& request, std::function<void(const std::vector<std::string>&)> done) {
     if (!gRunning) {
-        fallbackChooser(title, std::move(done));
+        fallbackChooser(request, std::move(done));
         return;
     }
-    auto* req = new ChooseReq{title, std::move(done)};
+    auto* req = new ChooseReq{request, std::move(done)};
     g_main_context_invoke(nullptr, [](gpointer p) -> gboolean {
         auto* r = (ChooseReq*)p;
-        portalChooser(r->title, r->done);
+        portalChooser(r->req, r->done);
         delete r;
         return FALSE;
     }, req);

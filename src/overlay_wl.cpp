@@ -29,7 +29,6 @@ struct Layer {
     wl::Rect committed;       // what the compositor currently shows, in device pixels
     bool fullDamage = true;
     double lastActive = 0;
-    StampCache stamps;
     bool alive() const { return surface != nullptr; }
 };
 
@@ -81,13 +80,7 @@ public:
     void draw(const Scene& scene) override {
         // Which monitors the trail is over, judged in logical coordinates.
         float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        bool have = false;
-        if (scene.visible && scene.trail) {
-            const float pad = scene.skin && !scene.skin->trail.empty()
-                                  ? 130.f
-                                  : trail::radiusOf(scene.settings.size) + 3.f;
-            have = scene.trail->bounds(pad, x0, y0, x1, y1);
-        }
+        const bool have = sceneBounds(scene, x0, y0, x1, y1);
         for (auto& o : client_.outputs) {
             Layer* l = layerFor(o.get());
             const int ow = o->logicalW(), oh = o->logicalH();
@@ -106,6 +99,7 @@ public:
 private:
     wl::Client client_;
     std::vector<std::unique_ptr<Layer>> layers_;
+    Local local_;
 
     Layer* layerFor(wl::Output* o) {
         for (auto& l : layers_)
@@ -173,20 +167,12 @@ private:
             l.committed = wl::Rect();
         }
 
-        // The trail in this monitor's device pixels.
-        trail::Trail local;
+        // The scene in this monitor's device pixels.
+        Local& local = local_;
         wl::Rect now;
-        const trail::Sprite* sprite = nullptr;
-        if (over && scene.trail) {
-            for (const trail::Point& p : scene.trail->pts)
-                local.pts.push_back({(float)((p.x - l.out->x) * sc), (float)((p.y - l.out->y) * sc), p.t});
-            sprite = l.stamps.get(scene.skin, scene.settings.size, (float)sc);
-            float reach = sprite ? std::max(sprite->w, sprite->h) / 2.f
-                                 : trail::radiusOf(scene.settings.size) * (float)sc;
-            float x0, y0, x1, y1;
-            if (local.bounds(reach + 2, x0, y0, x1, y1))
-                now = wl::Rect{(int)std::floor(x0), (int)std::floor(y0), (int)std::ceil(x1),
-                               (int)std::ceil(y1)}.clamp(pw, ph);
+        if (over) {
+            localize(scene, (float)l.out->x, (float)l.out->y, (float)sc, (float)sc, pw, ph, local);
+            now = local.area;
         }
         if (now.empty() && l.committed.empty() && !l.fullDamage) return;  // already blank
 
@@ -194,7 +180,8 @@ private:
         if (!buf) return;  // the compositor still holds every buffer; try next tick
         if (!now.empty()) {
             trail::Canvas canvas{buf->px, pw, pw, ph, 0, 0};
-            local.draw(canvas, scene.t, scene.settings, (float)sc, sprite);
+            fx::drawTrail(canvas, local.trail, scene.t, scene.look, (float)sc);
+            local.sparks.draw(canvas, scene.look, (float)sc);
         }
 
         if (l.useFractional && l.viewport) {

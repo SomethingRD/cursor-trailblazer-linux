@@ -4,7 +4,7 @@
 //   Hyprland writes an Xcursor theme and activates it with `hyprctl setcursor`.
 //   others   not possible from a normal client; supported() is false.
 #pragma once
-#include "model.h"
+#include "effects.h"
 
 namespace dotcursor {
 
@@ -12,7 +12,7 @@ bool supported();
 
 // Puts the dot (or the skin's cursor) in place, or restores the normal cursors when
 // the model says the dot is off or the trail is paused.
-void apply(const Model& model, float scale);
+void apply(const fx::Look& look, bool paused, bool dot, float scale);
 
 // Puts the user's own cursors back. Safe to call any time, any number of times.
 void restore();

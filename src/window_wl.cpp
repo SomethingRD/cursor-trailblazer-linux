@@ -99,6 +99,18 @@ public:
         return state_ == HIDDEN ? -1 : (active ? 8 : 66);
     }
 
+    void openFiles(const std::vector<std::string>& paths) override {
+        open();
+        page_.ui->dropped(paths);
+    }
+    void suspend() override {
+        wasOpen_ = state_ != HIDDEN && state_ != CLOSING;
+        if (wasOpen_) { hide(); client_.flush(); }
+    }
+    void resume() override {
+        if (wasOpen_) { wasOpen_ = false; open(); }
+    }
+
     void shutdown() override {
         if (surface_) destroySurface();
         if (kbd_) { wl_keyboard_release(kbd_); kbd_ = nullptr; }
@@ -148,6 +160,7 @@ private:
 
     // window
     State state_ = HIDDEN;
+    bool wasOpen_ = false;
     int pw_ = 0, ph_ = 0;     // surface size in device pixels
     int gW_ = 0, gH_ = 0;     // window size in device pixels
     int rx_ = 0, ry_ = 0;     // window position in device pixels

@@ -22,6 +22,12 @@ public:
     virtual bool pump() = 0;     // handles pending events; false once the connection is lost
     virtual int frame() = 0;     // draws if due; returns ms until the next frame, or -1 when idle
     virtual void shutdown() = 0;
+    // Opens the window, then imports these files as if they had been dropped on it.
+    virtual void openFiles(const std::vector<std::string>& paths) = 0;
+    // A file dialog is about to open: get out of its way (the Wayland window sits above
+    // ordinary windows), and come back when it is gone.
+    virtual void suspend() {}
+    virtual void resume() {}
 };
 
 std::unique_ptr<Backend> makeWaylandWindow();

@@ -50,6 +50,10 @@ void serve(int fd) {
                 engine::feed((float)x, (float)y);
                 continue;  // no reply: this is called hundreds of times a second
             }
+            if (line.compare(0, 6, "click ") == 0) {  // click left | right, for the extensions
+                engine::feedClick(line.compare(6, 5, "right") == 0);
+                continue;
+            }
             std::string reply = gCommand ? gCommand(line) : "error: not ready";
             reply += '\n';
             if (write(fd, reply.data(), reply.size()) < 0) return;

@@ -66,6 +66,7 @@ void CairoGfx::restore() {
 
 void CairoGfx::translate(float x, float y) { cairo_translate(cr_, x, y); }
 void CairoGfx::scale(float s) { cairo_scale(cr_, s, s); }
+void CairoGfx::rotate(float degrees) { cairo_rotate(cr_, degrees * 3.14159265358979 / 180.0); }
 
 void CairoGfx::path(const ui::Pt* p, int n, bool closed) {
     cairo_new_path(cr_);
@@ -94,6 +95,38 @@ void CairoGfx::fillPoly(const ui::Pt* p, int n, ui::Color c) {
     path(p, n, true);
     source(cr_, c);
     cairo_fill(cr_);
+}
+
+void CairoGfx::fillShape(const std::vector<std::vector<ui::Pt>>& parts, ui::Color c) {
+    cairo_new_path(cr_);
+    for (const std::vector<ui::Pt>& part : parts) {
+        if (part.empty()) continue;
+        cairo_move_to(cr_, part[0].x, part[0].y);
+        for (size_t i = 1; i < part.size(); ++i) cairo_line_to(cr_, part[i].x, part[i].y);
+        cairo_close_path(cr_);
+    }
+    cairo_set_fill_rule(cr_, CAIRO_FILL_RULE_EVEN_ODD);
+    source(cr_, c);
+    cairo_fill(cr_);
+    cairo_set_fill_rule(cr_, CAIRO_FILL_RULE_WINDING);
+}
+
+void CairoGfx::gradient(float x, float y, float w, float h, ui::Color left, ui::Color right) {
+    cairo_pattern_t* g = cairo_pattern_create_linear(x, 0, x + w, 0);
+    cairo_pattern_add_color_stop_rgba(g, 0, left.r / 255.0, left.g / 255.0, left.b / 255.0, std::clamp(left.a, 0.f, 1.f));
+    cairo_pattern_add_color_stop_rgba(g, 1, right.r / 255.0, right.g / 255.0, right.b / 255.0, std::clamp(right.a, 0.f, 1.f));
+    cairo_new_path(cr_);
+    cairo_rectangle(cr_, x, y, w, h);
+    cairo_set_source(cr_, g);
+    cairo_fill(cr_);
+    cairo_pattern_destroy(g);
+}
+
+void CairoGfx::beginGroup() { cairo_push_group(cr_); }
+
+void CairoGfx::endGroup(float alpha) {
+    cairo_pop_group_to_source(cr_);
+    cairo_paint_with_alpha(cr_, std::clamp(alpha, 0.f, 1.f));
 }
 
 void CairoGfx::line(const ui::Pt* p, int n, float width, ui::Color c, bool closed) {

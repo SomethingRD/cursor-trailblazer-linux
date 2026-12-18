@@ -1,5 +1,5 @@
 # Cursor Trailblazer for Linux
-VERSION  = 1.0.0
+VERSION  = 1.1.0
 PREFIX  ?= /usr
 BINDIR  ?= $(PREFIX)/bin
 DATADIR ?= $(PREFIX)/share
@@ -8,7 +8,7 @@ PKGDATA  = $(DATADIR)/cursor-trailblazer
 CXX      ?= g++
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -Wno-unused-parameter -DVERSION='"$(VERSION)"' -DPKGDATADIR='"$(PKGDATA)"' -Isrc -Igen
-PKGS     = wayland-client xkbcommon x11 xext xrender xfixes xcursor cairo pangocairo fontconfig gio-2.0 gio-unix-2.0
+PKGS     = wayland-client xkbcommon x11 xext xrender xfixes xcursor cairo pangocairo fontconfig gio-2.0 gio-unix-2.0 libjpeg
 CXXFLAGS += $(shell pkg-config --cflags $(PKGS))
 LIBS     = $(shell pkg-config --libs $(PKGS)) -lpthread
 
@@ -20,7 +20,7 @@ PROTO_H  = $(GEN)/xdg-shell-client-protocol.h $(GEN)/viewporter-client-protocol.
            $(GEN)/cursor-shape-v1-client-protocol.h $(GEN)/tablet-v2-client-protocol.h
 PROTO_C  = $(PROTO_H:client-protocol.h=protocol.c)
 
-CORE = common settings skin gfx_cairo wl_common overlay_wl overlay_x11 source engine window window_wl window_x11 dotcursor dbus control
+CORE = common settings images library gfx_cairo wl_common overlay_wl overlay_x11 source engine window window_wl window_x11 dotcursor dbus control
 CORE_O = $(CORE:%=$(GEN)/%.o) $(GEN)/protocols.o
 
 all: cursor-trailblazer
@@ -74,10 +74,7 @@ $(GEN)/%.o: src/%.cpp $(wildcard src/*.h) $(PROTO_H)
 cursor-trailblazer: src/main.cpp $(CORE_O)
 	$(CXX) $(CXXFLAGS) $< $(CORE_O) -o $@ $(LIBS)
 
-tests/engine_demo: tests/engine_demo.cpp $(CORE_O)
-	$(CXX) $(CXXFLAGS) $< $(CORE_O) -o $@ $(LIBS)
-
-tests/window_demo: tests/window_demo.cpp $(CORE_O)
+tests/render_ui: tests/render_ui.cpp $(CORE_O)
 	$(CXX) $(CXXFLAGS) $< $(CORE_O) -o $@ $(LIBS)
 
 install: cursor-trailblazer
@@ -86,6 +83,7 @@ install: cursor-trailblazer
 	install -Dm644 data/fonts/Rubik-Bold.ttf $(DESTDIR)$(PKGDATA)/fonts/Rubik-Bold.ttf
 	install -Dm644 data/fonts/Rubik-ExtraBold.ttf $(DESTDIR)$(PKGDATA)/fonts/Rubik-ExtraBold.ttf
 	install -Dm644 data/fonts/OFL.txt $(DESTDIR)$(PKGDATA)/fonts/OFL.txt
+	install -Dm644 data/cursor-trailblazer-mime.xml $(DESTDIR)$(DATADIR)/mime/packages/cursor-trailblazer.xml
 	install -Dm644 data/cursor-trailblazer.desktop $(DESTDIR)$(DATADIR)/applications/cursor-trailblazer.desktop
 	install -Dm644 data/cursor-trailblazer.png $(DESTDIR)$(DATADIR)/icons/hicolor/128x128/apps/cursor-trailblazer.png
 	install -Dm644 LICENSE $(DESTDIR)$(DATADIR)/licenses/cursor-trailblazer/LICENSE
@@ -96,5 +94,5 @@ dist:
 	tar -C /tmp/ctl-dist -czf cursor-trailblazer-linux-$(VERSION).tar.gz cursor-trailblazer-linux-$(VERSION)
 
 clean:
-	rm -rf $(GEN) cursor-trailblazer tests/engine_demo tests/window_demo
+	rm -rf $(GEN) cursor-trailblazer tests/render_ui
 .PHONY: all clean install dist

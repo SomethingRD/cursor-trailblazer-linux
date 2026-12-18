@@ -25,11 +25,24 @@ bool running();
 
 // Shows the tray icon (a no-op until a tray host exists; it appears when one does).
 void trayShow(const std::vector<Entry>& menu, const std::vector<unsigned char>& argbIcon, int iconSize);
-void trayUpdate(const std::vector<Entry>& menu);
+void trayUpdate(const std::vector<Entry>& menu, const std::vector<unsigned char>& argbIcon, int iconSize);
 void trayHide();
 bool trayRegistered();
 
-// Asks for an .osk file. done gets the path, or "" if cancelled. Called on the D-Bus thread.
-void chooseFile(const std::string& title, std::function<void(const std::string& path)> done);
+struct Filter {
+    std::string name;                   // "Pictures (PNG, JPG)"
+    std::vector<std::string> patterns;  // "*.png"; case variants are added for you
+};
+struct FileRequest {
+    std::string title;
+    std::vector<Filter> filters;
+    bool multiple = false;
+    bool save = false;
+    std::string name;  // suggested file name when saving
+};
+
+// Opens a file dialog (the xdg-desktop-portal one, or zenity / kdialog without a portal).
+// done gets the chosen paths, or none if cancelled. It may run on any thread.
+void chooseFiles(const FileRequest& request, std::function<void(const std::vector<std::string>&)> done);
 
 }  // namespace dbus

@@ -26,6 +26,11 @@ public:
     void restore() override;
     void translate(float x, float y) override;
     void scale(float s) override;
+    void rotate(float degrees) override;
+    void fillShape(const std::vector<std::vector<ui::Pt>>& parts, ui::Color c) override;
+    void gradient(float x, float y, float w, float h, ui::Color left, ui::Color right) override;
+    void beginGroup() override;
+    void endGroup(float alpha) override;
     void clip(float x, float y, float w, float h, float r) override;
     void fillPoly(const ui::Pt* p, int n, ui::Color c) override;
     void line(const ui::Pt* p, int n, float width, ui::Color c, bool closed) override;

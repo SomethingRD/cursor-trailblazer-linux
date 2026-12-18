@@ -1,0 +1,4 @@
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+export CURSOR_TRAILBLAZER_DATA="$HERE/usr/share/cursor-trailblazer"
+exec "$HERE/usr/bin/cursor-trailblazer" "$@"

@@ -85,7 +85,7 @@ install: cursor-trailblazer
 	install -Dm644 data/fonts/OFL.txt $(DESTDIR)$(PKGDATA)/fonts/OFL.txt
 	install -Dm644 data/cursor-trailblazer-mime.xml $(DESTDIR)$(DATADIR)/mime/packages/cursor-trailblazer.xml
 	install -Dm644 data/cursor-trailblazer.desktop $(DESTDIR)$(DATADIR)/applications/cursor-trailblazer.desktop
-	install -Dm644 data/cursor-trailblazer.png $(DESTDIR)$(DATADIR)/icons/hicolor/128x128/apps/cursor-trailblazer.png
+	install -Dm644 data/cursor-trailblazer-256.png $(DESTDIR)$(DATADIR)/icons/hicolor/256x256/apps/cursor-trailblazer.png
 	install -Dm644 LICENSE $(DESTDIR)$(DATADIR)/licenses/cursor-trailblazer/LICENSE
 
 dist:
